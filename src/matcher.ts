@@ -28,6 +28,40 @@ export type CandidateRow = Match & {
   invoice_number: string | null;
 };
 
+async function getMatchingCandidates(
+  companySiren: string,
+): Promise<CandidateRow[]> {
+  const { rows } = await db.query<CandidateRow>(
+    `SELECT
+       t.id AS transaction_id,
+       i.id AS invoice_id,
+       t.label,
+       t.reference,
+       i.supplier_name,
+       i.invoice_number
+     FROM company c
+     INNER JOIN account a ON a.company_id = c.id
+     INNER JOIN transaction t ON t.account_id = a.id
+     INNER JOIN buying_invoice i ON i.company_id = c.id
+     WHERE c.siren = $1
+       AND t.amount < 0
+       AND t.matched_invoice_id IS NULL
+       AND t.status = 'Booked'
+       AND t.deleted_at IS NULL
+       AND i.invoice_status = 'ToPay'
+       AND i.deleted_at IS NULL
+       AND i.tax_free_total + i.vat_amount = -t.amount
+       AND i.due_date BETWEEN t.date - 3 AND t.date + 30
+       AND NOT EXISTS (
+         SELECT 1
+         FROM transaction linked
+         WHERE linked.matched_invoice_id = i.id
+       )`,
+    [companySiren],
+  );
+  return rows;
+}
+
 export function normalizeLabel(value: string): string {
   return value.trim().toLowerCase();
 }

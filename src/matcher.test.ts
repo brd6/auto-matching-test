@@ -30,28 +30,26 @@ function candidate(overrides: Partial<CandidateRow> = {}): CandidateRow {
 
 describe("findMatches", () => {
   it("matches when the supplier and the invoice number are both in the label", () => {
-    const candidates = [
-      candidate({
-        label: "PRLV SEPA ORANGE SA F-2026-00016",
-        reference: "",
-        supplier_name: "Orange",
-        invoice_number: "F-2026-00016",
-      }),
-    ];
+    const row = candidate({
+      label: "PRLV SEPA ORANGE SA F-2026-00016",
+      reference: "",
+      supplier_name: "Orange",
+      invoice_number: "F-2026-00016",
+    });
 
-    expect(findMatches(candidates)).toEqual([
-      { transaction_id: "tx-1", invoice_id: "inv-1" },
-    ]);
+    expect(findMatches([row])).toEqual([row]);
   });
 
   it("matches when the invoice number is only in the bank reference", () => {
-    const candidates = [
-      candidate({ label: "PRLV SEPA SFR", reference: "SFR-7781203" }),
-    ];
+    const row = candidate({ label: "PRLV SEPA SFR", reference: "SFR-7781203" });
 
-    expect(findMatches(candidates)).toEqual([
-      { transaction_id: "tx-1", invoice_id: "inv-1" },
-    ]);
+    expect(findMatches([row])).toEqual([row]);
+  });
+
+  it("returns a repeated transaction and invoice pair only once", () => {
+    const row = candidate();
+
+    expect(findMatches([row, { ...row }])).toEqual([row]);
   });
 
   it("does not match when the supplier name is only part of a longer word", () => {
@@ -91,20 +89,19 @@ describe("findMatches", () => {
   });
 
   it("keeps only the independent match when ambiguities overlap", () => {
+    const independent = candidate({
+      transaction_id: "tx-3",
+      invoice_id: "inv-3",
+      reference: "SFR-7781204",
+      invoice_number: "SFR-7781204",
+    });
     const candidates = [
       candidate({ transaction_id: "tx-1", invoice_id: "inv-1" }),
       candidate({ transaction_id: "tx-1", invoice_id: "inv-2" }),
       candidate({ transaction_id: "tx-2", invoice_id: "inv-2" }),
-      candidate({
-        transaction_id: "tx-3",
-        invoice_id: "inv-3",
-        reference: "SFR-7781204",
-        invoice_number: "SFR-7781204",
-      }),
+      independent,
     ];
 
-    expect(findMatches(candidates)).toEqual([
-      { transaction_id: "tx-3", invoice_id: "inv-3" },
-    ]);
+    expect(findMatches(candidates)).toEqual([independent]);
   });
 });

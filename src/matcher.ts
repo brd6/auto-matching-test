@@ -1,32 +1,29 @@
 import { db } from "./db";
 
-type TransactionRow = {
-  id: string;
-  amount: number;
-  label: string;
-  date: Date;
-};
-
-type InvoiceRow = {
-  id: string;
-  supplier_name: string;
-  invoice_number: string;
-  tax_free_total: number;
-  vat_amount: number;
-  due_date: string;
-};
-
-type Match = {
+export type CandidateRow = {
   transaction_id: string;
   invoice_id: string;
-};
-
-export type CandidateRow = Match & {
   label: string | null;
   reference: string | null;
   supplier_name: string | null;
   invoice_number: string | null;
 };
+
+const candidateConditions = `
+  c.siren = $1
+  AND t.amount < 0
+  AND t.matched_invoice_id IS NULL
+  AND t.status = 'Booked'
+  AND t.deleted_at IS NULL
+  AND i.invoice_status = 'ToPay'
+  AND i.deleted_at IS NULL
+  AND i.tax_free_total + i.vat_amount = -t.amount
+  AND i.due_date BETWEEN t.date - 3 AND t.date + 30
+  AND NOT EXISTS (
+    SELECT 1
+    FROM transaction linked
+    WHERE linked.matched_invoice_id = i.id
+  )`;
 
 async function getMatchingCandidates(
   companySiren: string,
@@ -43,20 +40,7 @@ async function getMatchingCandidates(
      INNER JOIN account a ON a.company_id = c.id
      INNER JOIN transaction t ON t.account_id = a.id
      INNER JOIN buying_invoice i ON i.company_id = c.id
-     WHERE c.siren = $1
-       AND t.amount < 0
-       AND t.matched_invoice_id IS NULL
-       AND t.status = 'Booked'
-       AND t.deleted_at IS NULL
-       AND i.invoice_status = 'ToPay'
-       AND i.deleted_at IS NULL
-       AND i.tax_free_total + i.vat_amount = -t.amount
-       AND i.due_date BETWEEN t.date - 3 AND t.date + 30
-       AND NOT EXISTS (
-         SELECT 1
-         FROM transaction linked
-         WHERE linked.matched_invoice_id = i.id
-       )`,
+     WHERE ${candidateConditions}`,
     [companySiren],
   );
   return rows;
@@ -98,9 +82,10 @@ function addLink(
   links.set(id, ids);
 }
 
-export function findMatches(candidates: CandidateRow[]): Match[] {
+export function findMatches(candidates: CandidateRow[]): CandidateRow[] {
   const invoicesByTransaction = new Map<string, Set<string>>();
   const transactionsByInvoice = new Map<string, Set<string>>();
+  const identified: CandidateRow[] = [];
 
   for (const candidate of candidates) {
     if (!identifiesInvoice(candidate)) {
@@ -108,109 +93,67 @@ export function findMatches(candidates: CandidateRow[]): Match[] {
     }
 
     const { transaction_id, invoice_id } = candidate;
-    addLink(invoicesByTransaction, transaction_id, invoice_id);
-    addLink(transactionsByInvoice, invoice_id, transaction_id);
-  }
-
-  const matches: Match[] = [];
-  for (const [transactionId, invoiceIds] of invoicesByTransaction) {
-    if (invoiceIds.size !== 1) {
+    if (invoicesByTransaction.get(transaction_id)?.has(invoice_id)) {
       continue;
     }
 
-    const [invoiceId] = invoiceIds;
-    if (transactionsByInvoice.get(invoiceId)?.size === 1) {
-      matches.push({ transaction_id: transactionId, invoice_id: invoiceId });
-    }
+    addLink(invoicesByTransaction, transaction_id, invoice_id);
+    addLink(transactionsByInvoice, invoice_id, transaction_id);
+    identified.push(candidate);
   }
 
-  return matches;
+  return identified.filter(
+    ({ transaction_id, invoice_id }) =>
+      invoicesByTransaction.get(transaction_id)?.size === 1 &&
+      transactionsByInvoice.get(invoice_id)?.size === 1,
+  );
 }
 
 export function dayDiff(a: Date | string, b: Date | string): number {
   return Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
 }
 
-function scoreCandidate(
-  transaction: TransactionRow,
-  invoice: InvoiceRow,
-): number {
-  const label = normalizeLabel(transaction.label);
-  let score = Math.abs(dayDiff(transaction.date, invoice.due_date));
+async function saveMatches(
+  companySiren: string,
+  matches: CandidateRow[],
+): Promise<number> {
+  let matched = 0;
 
-  if (
-    label.includes(normalizeLabel(invoice.supplier_name)) ||
-    label.includes(normalizeLabel(invoice.invoice_number))
-  ) {
-    score -= 100;
+  for (const match of matches) {
+    const { rowCount } = await db.query(
+      `UPDATE transaction AS t
+       SET matched_invoice_id = i.id
+       FROM buying_invoice i
+       INNER JOIN company c ON c.id = i.company_id
+       INNER JOIN account a ON a.company_id = c.id
+       WHERE t.id = $2
+         AND i.id = $3
+         AND t.account_id = a.id
+         AND t.label = $4
+         AND t.reference IS NOT DISTINCT FROM $5
+         AND i.supplier_name = $6
+         AND i.invoice_number = $7
+         AND ${candidateConditions}`,
+      [
+        companySiren,
+        match.transaction_id,
+        match.invoice_id,
+        match.label,
+        match.reference,
+        match.supplier_name,
+        match.invoice_number,
+      ],
+    );
+
+    matched += rowCount ?? 0;
   }
 
-  return score;
-}
-
-function findMatch(
-  transaction: TransactionRow,
-  invoices: InvoiceRow[],
-): InvoiceRow | null {
-  const candidates = invoices
-    .filter(
-      (invoice) =>
-        invoice.tax_free_total + invoice.vat_amount ===
-        Math.abs(transaction.amount),
-    )
-    .filter((invoice) => {
-      const diff = dayDiff(transaction.date, invoice.due_date);
-      return diff >= -30 && diff <= 3;
-    });
-
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  const scored = candidates.map((invoice) => ({
-    invoice,
-    score: scoreCandidate(transaction, invoice),
-  }));
-  scored.sort((a, b) => a.score - b.score);
-  return scored[0].invoice;
-}
-
-async function getCandidates(companyId: string): Promise<InvoiceRow[]> {
-  const { rows } = await db.query(
-    `SELECT * FROM buying_invoice WHERE company_id = '${companyId}'`,
-  );
-  return rows;
+  return matched;
 }
 
 export async function runAutoMatching(companySiren: string): Promise<void> {
-  const {
-    rows: [company],
-  } = await db.query(`SELECT * FROM company WHERE siren = '${companySiren}'`);
-
-  const { rows: transactions } = await db.query<TransactionRow>(
-    `SELECT transaction.*
-     FROM transaction
-     JOIN account ON account.id = transaction.account_id
-     WHERE account.company_id = '${company.id}'`,
-  );
-
-  let matched = 0;
-
-  for (const transaction of transactions) {
-    try {
-      const invoice = findMatch(transaction, await getCandidates(company.id));
-      if (!invoice) {
-        continue;
-      }
-
-      await db.query(
-        `UPDATE transaction SET matched_invoice_id = '${invoice.id}' WHERE id = '${transaction.id}'`,
-      );
-      matched++;
-    } catch (e) {
-      console.log("skip", e);
-    }
-  }
-
-  console.log(`Matched ${matched} of ${transactions.length} transactions`);
+  const candidates = await getMatchingCandidates(companySiren);
+  const matches = findMatches(candidates);
+  const matched = await saveMatches(companySiren, matches);
+  console.log(`Matched ${matched} transactions`);
 }

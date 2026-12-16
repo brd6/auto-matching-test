@@ -16,8 +16,81 @@ type InvoiceRow = {
   due_date: string;
 };
 
+type Match = {
+  transaction_id: string;
+  invoice_id: string;
+};
+
+export type CandidateRow = Match & {
+  label: string | null;
+  reference: string | null;
+  supplier_name: string | null;
+  invoice_number: string | null;
+};
+
 export function normalizeLabel(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function identifiesInvoice(candidate: CandidateRow): boolean {
+  const invoiceNumber = candidate.invoice_number?.trim();
+  const supplier = normalizeLabel(candidate.supplier_name ?? "");
+  if (!invoiceNumber || !supplier || !candidate.label) {
+    return false;
+  }
+
+  const words = candidate.label.split(/\s+/);
+  const numberInReference = candidate.reference?.trim() === invoiceNumber;
+  if (!numberInReference && !words.includes(invoiceNumber)) {
+    return false;
+  }
+
+  const supplierWords = supplier.split(/\s+/);
+  return words.some((_, start) =>
+    supplierWords.every((word, offset) => {
+      const labelWord = words[start + offset];
+      return labelWord !== invoiceNumber && labelWord?.toLowerCase() === word;
+    }),
+  );
+}
+
+function addLink(
+  links: Map<string, Set<string>>,
+  id: string,
+  linkedId: string,
+): void {
+  const ids = links.get(id) ?? new Set<string>();
+  ids.add(linkedId);
+  links.set(id, ids);
+}
+
+export function findMatches(candidates: CandidateRow[]): Match[] {
+  const invoicesByTransaction = new Map<string, Set<string>>();
+  const transactionsByInvoice = new Map<string, Set<string>>();
+
+  for (const candidate of candidates) {
+    if (!identifiesInvoice(candidate)) {
+      continue;
+    }
+
+    const { transaction_id, invoice_id } = candidate;
+    addLink(invoicesByTransaction, transaction_id, invoice_id);
+    addLink(transactionsByInvoice, invoice_id, transaction_id);
+  }
+
+  const matches: Match[] = [];
+  for (const [transactionId, invoiceIds] of invoicesByTransaction) {
+    if (invoiceIds.size !== 1) {
+      continue;
+    }
+
+    const [invoiceId] = invoiceIds;
+    if (transactionsByInvoice.get(invoiceId)?.size === 1) {
+      matches.push({ transaction_id: transactionId, invoice_id: invoiceId });
+    }
+  }
+
+  return matches;
 }
 
 export function dayDiff(a: Date | string, b: Date | string): number {

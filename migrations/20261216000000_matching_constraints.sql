@@ -1,15 +1,15 @@
-alter table company
-  add unique (siren);
+ALTER TABLE company
+  ADD UNIQUE (siren);
 
-alter table buying_invoice
-  alter column tax_free_total type numeric(15, 2) using tax_free_total::double precision,
-  alter column vat_amount type numeric(15, 2) using vat_amount::double precision,
-  alter column due_date type date using due_date::date;
+ALTER TABLE buying_invoice
+  ALTER COLUMN tax_free_total TYPE NUMERIC(15, 2) USING tax_free_total::DOUBLE PRECISION,
+  ALTER COLUMN vat_amount TYPE NUMERIC(15, 2) USING vat_amount::DOUBLE PRECISION,
+  ALTER COLUMN due_date TYPE DATE USING due_date::DATE;
 
-alter table transaction
-  alter column amount type numeric(15, 2) using amount::double precision,
-  add foreign key (matched_invoice_id) references buying_invoice (id);
+ALTER TABLE transaction
+  ALTER COLUMN amount TYPE NUMERIC(15, 2) USING amount::DOUBLE PRECISION,
+  ADD FOREIGN KEY (matched_invoice_id) REFERENCES buying_invoice (id);
 
-create unique index transaction_matched_invoice_id_unique
-  on transaction (matched_invoice_id)
-  where matched_invoice_id is not null;
+CREATE UNIQUE INDEX transaction_matched_invoice_id_unique
+  ON transaction (matched_invoice_id)
+  WHERE matched_invoice_id IS NOT NULL;

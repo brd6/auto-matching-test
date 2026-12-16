@@ -143,7 +143,7 @@ function findMatch(
 
 async function getCandidates(companyId: string): Promise<InvoiceRow[]> {
   const { rows } = await db.query(
-    `select * from buying_invoice where company_id = '${companyId}'`,
+    `SELECT * FROM buying_invoice WHERE company_id = '${companyId}'`,
   );
   return rows;
 }
@@ -151,13 +151,13 @@ async function getCandidates(companyId: string): Promise<InvoiceRow[]> {
 export async function runAutoMatching(companySiren: string): Promise<void> {
   const {
     rows: [company],
-  } = await db.query(`select * from company where siren = '${companySiren}'`);
+  } = await db.query(`SELECT * FROM company WHERE siren = '${companySiren}'`);
 
   const { rows: transactions } = await db.query<TransactionRow>(
-    `select transaction.*
-     from transaction
-     join account on account.id = transaction.account_id
-     where account.company_id = '${company.id}'`,
+    `SELECT transaction.*
+     FROM transaction
+     JOIN account ON account.id = transaction.account_id
+     WHERE account.company_id = '${company.id}'`,
   );
 
   let matched = 0;
@@ -170,7 +170,7 @@ export async function runAutoMatching(companySiren: string): Promise<void> {
       }
 
       await db.query(
-        `update transaction set matched_invoice_id = '${invoice.id}' where id = '${transaction.id}'`,
+        `UPDATE transaction SET matched_invoice_id = '${invoice.id}' WHERE id = '${transaction.id}'`,
       );
       matched++;
     } catch (e) {

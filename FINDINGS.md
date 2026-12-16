@@ -37,3 +37,19 @@
 8. **The job inserts the company number (SIREN) directly into SQL.** Accepting user input here would risk SQL injection and could let someone change which company the job updates.
 
    *Hypothetical example:* A future import form could let a customer manipulate the SIREN field to run matching on another company's accounts.
+
+## Trade-offs and next steps
+
+### What I left out
+
+I did not add rules for supplier aliases. The bank label and invoice both show `F-2026-00117`. The bank lists `OVH SAS`, but the invoice lists `OVHcloud`. I left that payment unmatched.
+
+I save each match separately to keep the SQL simple. This costs one database call per match. A failed write does not undo earlier matches.
+
+### Questions for the product team
+
+I only match `Booked` transactions to `ToPay` invoices. Can an invoice marked `Paid` still need a bank match? Should we support partial payments?
+
+### What I'd build next
+
+I'd show customers the payment and invoice side by side. They could compare the supplier names and confirm or reject the suggested match.

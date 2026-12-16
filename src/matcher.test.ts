@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  dayDiff,
-  findMatches,
-  normalizeLabel,
-  type CandidateRow,
-} from "./matcher";
+import { findMatches, normalizeLabel, type CandidateRow } from "./matcher";
 
 describe("matcher", () => {
   it("normalizes labels", () => {
     expect(normalizeLabel(" SFR ")).toBe("sfr");
-  });
-
-  it("computes the difference in days", () => {
-    expect(dayDiff("2026-01-31", "2026-01-01")).toBe(30);
   });
 });
 

@@ -109,10 +109,6 @@ export function findMatches(candidates: CandidateRow[]): CandidateRow[] {
   );
 }
 
-export function dayDiff(a: Date | string, b: Date | string): number {
-  return Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
-}
-
 async function saveMatches(
   companySiren: string,
   matches: CandidateRow[],
